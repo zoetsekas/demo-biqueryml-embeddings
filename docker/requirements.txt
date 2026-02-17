@@ -1,0 +1,6 @@
+google-cloud-bigquery
+pandas
+db-dtypes
+hydra-core
+omegaconf
+google-cloud-aiplatform

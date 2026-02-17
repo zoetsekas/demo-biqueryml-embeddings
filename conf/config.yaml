@@ -1,0 +1,37 @@
+project_id: "${oc.env:PROJECT_ID, 'your-project-id'}"
+region: "${oc.env:REGION, 'US'}"
+dataset_id: "bbc_news_analytics"
+connection_id: "${project_id}.${region}.vertex-ai-link"
+
+vertex_endpoint_id: "${oc.env:VERTEX_ENDPOINT_ID}"
+
+# Default to Gemini
+model_type: "gemini"
+
+# Models Configuration
+models:
+  gemini:
+    name: "gemini_embedding"
+    endpoint: "text-embedding-004"
+    table: "news_embeddings"
+  huggingface:
+    name: "hf_tei_model"
+    # Actual endpoint URL in us-east1
+    endpoint: "https://${huggingface_deploy.vertex_region}-aiplatform.googleapis.com/v1/projects/${project_id}/locations/${huggingface_deploy.vertex_region}/endpoints/${vertex_endpoint_id}" 
+    table: "news_embeddings_hf"
+
+huggingface_deploy:
+  model_id: "sentence-transformers/all-MiniLM-L6-v2"
+  display_name: "tei-embeddings"
+  vertex_region: "us-east1"
+  serving_container_image_uri: "us-docker.pkg.dev/deeplearning-platform-release/gcr.io/huggingface-text-embeddings-inference-cu122.1-6.ubuntu2204:latest"
+  machine_type: "n1-standard-4"
+  accelerator_type: "NVIDIA_TESLA_T4"
+  accelerator_count: 1
+
+tables:
+  source: "bigquery-public-data.bbc_news.fulltext"
+
+search:
+  limit: 500
+  top_k: 5
