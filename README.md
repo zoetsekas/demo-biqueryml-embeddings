@@ -192,21 +192,36 @@ make docker-run        # Run the embedding pipeline with Gemini
 > ```
 
 
-#### Full Workflow (Gemini + Hugging Face)
+#### Deep Dive: Hugging Face TEI & Hardware Provisioning
 
-To also deploy a custom Hugging Face model on Vertex AI:
+To use custom models from Hugging Face, the project provisions a dedicated serving stack on Vertex AI.
+
+##### 1. Loading Custom Models
+By default, the project uses `sentence-transformers/all-MiniLM-L6-v2`. You can load **any** compatible embedding model from the [Hugging Face Hub](https://huggingface.co/models?pipeline_tag=feature-extraction) by overriding the `hf_model_id` variable.
 
 ```bash
-make tf-init           # Initialize Terraform (first time only)
-make tf-apply-all      # Deploy base infra + HF model on Vertex AI (~15-30 min)
-make docker-build      # Build the Docker image
-make docker-run        # Run pipeline with Gemini
-make docker-run-hf     # Run pipeline with HuggingFace
+make tf-apply-all TF_ARGS='-var="hf_model_id=BAAI/bge-small-en-v1.5"'
 ```
 
-> **Note**: `tf-apply-all` sets `deploy_hf=true`, which provisions a Vertex AI endpoint with
-> GPU, uploads the TEI container, and registers a BigQuery ML remote model.
-> The `docker-run-hf` target auto-resolves the endpoint ID from Terraform state.
+##### 2. Optimised Container (TEI)
+Serving is handled by the Hugging Face **Text Embeddings Inference (TEI)** container.
+- **Image**: `huggingface-text-embeddings-inference-cu122.1-6.ubuntu2204`
+- **Why?**: TEI is written in Rust and uses Continuous Batching and Flash Attention to provide sub-millisecond per-batch latency, significantly outperforming standard Python-based transformers for production BigQuery ML workloads.
+
+##### 3. Hardware Requirements & Provisioning
+Modern embedding models require GPU acceleration for peak efficiency. The project is pre-configured to use **NVIDIA L4** GPUs (the G2 machine family) in `us-central1`.
+
+- **Machine Type**: `g2-standard-4` (4 vCPUs, 16GB RAM)
+- **Accelerator**: `nvidia-l4` (24GB VRAM)
+- **Provisioning**: Hardware is automatically provisioned via **Terraform** during the `make tf-apply-all` step. 
+
+> [!IMPORTANT]
+> **GPU Quota**: Ensure your GCP project has `L4` GPU quota in your selected region. L4 GPUs are newer and more widely available in `us-central1` compared to legacy T4/P4 types.
+
+```bash
+# Provision G2/L4 hardware and deploy the model
+make tf-apply-all
+```
 
 #### Makefile Reference
 
