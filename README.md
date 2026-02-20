@@ -180,10 +180,17 @@ The simplest workflow uses the serverless Gemini model, which requires no custom
 
 ```bash
 make tf-init           # Initialize Terraform (first time only)
-make tf-apply          # Deploy BigQuery dataset, connection, and IAM
+make tf-apply          # Deploy BigQuery dataset, connection, IAM, and OOTB embedding model
 make docker-build      # Build the Docker image
 make docker-run        # Run the embedding pipeline with Gemini
 ```
+
+> **Note**: `make tf-apply` registers a BigQuery ML remote model pointing to `text-embedding-004` by default.
+> To use a different OOTB model, override the Terraform variable:
+> ```bash
+> make tf-apply TF_ARGS='-var="embedding_model_endpoint=text-embedding-005"'
+> ```
+
 
 #### Full Workflow (Gemini + Hugging Face)
 
@@ -191,43 +198,41 @@ To also deploy a custom Hugging Face model on Vertex AI:
 
 ```bash
 make tf-init           # Initialize Terraform (first time only)
-make tf-apply          # Deploy BigQuery dataset, connection, and IAM
+make tf-apply-all      # Deploy base infra + HF model on Vertex AI (~15-30 min)
 make docker-build      # Build the Docker image
-make hf-deploy         # Deploy HF model to Vertex AI (~15-30 min)
 make docker-run        # Run pipeline with Gemini
 make docker-run-hf     # Run pipeline with HuggingFace
 ```
 
-After `hf-deploy` completes, you can use the new endpoint by either:
-1.  Updating `conf/config.yaml` with the new `vertex_endpoint_id`.
-2.  Passing it as an environment variable:
-    ```bash
-    make docker-run-hf VERTEX_ENDPOINT_ID=your-endpoint-id
-    ```
+> **Note**: `tf-apply-all` sets `deploy_hf=true`, which provisions a Vertex AI endpoint with
+> GPU, uploads the TEI container, and registers a BigQuery ML remote model.
+> The `docker-run-hf` target auto-resolves the endpoint ID from Terraform state.
 
 #### Makefile Reference
 
-| Command                    | Description                                                               |
-| -------------------------- | ------------------------------------------------------------------------- |
-| **Infrastructure**         |                                                                           |
-| `make tf-init`             | Initialize Terraform (first time only)                                    |
-| `make tf-plan`             | Preview infrastructure changes                                            |
-| `make tf-apply`            | Deploy base infrastructure (BigQuery dataset, connection, IAM)            |
-| `make tf-destroy`          | Destroy base infrastructure                                               |
-| **Docker**                 |                                                                           |
-| `make docker-build`        | Build the Docker image                                                    |
-| **Pipeline**               |                                                                           |
-| `make docker-run`          | Run embedding pipeline with Gemini (default)                              |
-| `make docker-run-hf`       | Run embedding pipeline with HuggingFace model                             |
-| **HuggingFace Deployment** |                                                                           |
-| `make hf-deploy`           | Deploy HF model to Vertex AI (create endpoint, upload model, deploy)      |
-| `make hf-destroy`          | Destroy HF model from Vertex AI (undeploy, delete model, delete endpoint) |
-| **Full Lifecycle**         |                                                                           |
-| `make deploy-all`          | Deploy everything (base infra + HF model)                                 |
-| `make destroy-all`         | Destroy everything (HF model + base infra)                                |
-| **Web Interface**          |                                                                           |
-| `make compose-up`          | Start Streamlit web interface                                             |
-| `make compose-down`        | Stop Streamlit web interface                                              |
+| Command                  | Description                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| **Infrastructure**       |                                                                                 |
+| `make tf-init`           | Initialize Terraform (first time only)                                          |
+| `make tf-plan`           | Preview base infrastructure changes                                             |
+| `make tf-plan-all`       | Preview base + HuggingFace infrastructure changes                               |
+| `make tf-apply`          | Deploy base infrastructure (BigQuery dataset, connection, IAM, embedding model) |
+| `make tf-apply-all`      | Deploy base + HuggingFace stack (Vertex AI endpoint, model, BQML)               |
+| `make tf-destroy`        | Destroy all infrastructure (base + HF if deployed)                              |
+| **Docker**               |                                                                                 |
+| `make docker-build`      | Build the Docker image                                                          |
+| **Pipeline**             |                                                                                 |
+| `make docker-run`        | Run embedding pipeline with Gemini (default)                                    |
+| `make docker-run-hf`     | Run embedding pipeline with HuggingFace model                                   |
+| **Legacy HF Deployment** |                                                                                 |
+| `make hf-deploy`         | Deploy HF model via Python SDK (alternative to Terraform)                       |
+| `make hf-destroy`        | Destroy HF model via Python SDK                                                 |
+| **Full Lifecycle**       |                                                                                 |
+| `make deploy-all`        | Deploy everything via Terraform (`tf-apply-all`)                                |
+| `make destroy-all`       | Destroy everything via Terraform (`tf-destroy`)                                 |
+| **Web Interface**        |                                                                                 |
+| `make compose-up`        | Start Streamlit web interface                                                   |
+| `make compose-down`      | Stop Streamlit web interface                                                    |
 
 #### Customizing Pipeline Parameters
 
@@ -243,32 +248,22 @@ make docker-run-hf ARGS="search.top_k=10"
 
 #### Customizing HF Deployment
 
-Override default HF deployment settings via environment variables:
+Override default HF deployment settings via Terraform variables:
 
 ```bash
 # Deploy with a different model
-make hf-deploy HF_MODEL_ID=BAAI/bge-small-en-v1.5
-
-# Deploy in a different region
-make hf-deploy VERTEX_REGION=us-east1
+make tf-apply-all TF_ARGS='-var="hf_model_id=BAAI/bge-small-en-v1.5"'
 
 # Deploy with a different machine type
-make hf-deploy HF_MACHINE_TYPE=g2-standard-4 HF_ACCELERATOR_TYPE=NVIDIA_L4
+make tf-apply-all TF_ARGS='-var="hf_machine_type=g2-standard-4" -var="hf_accelerator_type=NVIDIA_L4"'
 ```
 
 #### Cleanup
 
-To destroy all resources (Vertex AI endpoints/models and Terraform-managed infrastructure):
+To destroy all resources (Vertex AI endpoints/models and BigQuery infrastructure):
 
 ```bash
-make destroy-all
-```
-
-Or destroy individually:
-
-```bash
-make hf-destroy        # Remove HF model and endpoint from Vertex AI
-make tf-destroy        # Remove BigQuery dataset, connection, and IAM
+make destroy-all       # Equivalent to: make tf-destroy
 ```
 
 ### Multi-Model Support
@@ -344,9 +339,10 @@ If you prefer to run commands manually or inspect the SQL:
 │   ├── 3_vector_search.sql
 │   └── 4_create_index.sql
 ├── terraform/              # Infrastructure as Code
-│   ├── main.tf             # BigQuery dataset, connection, IAM
-│   ├── outputs.tf          # Connection ID and service account
-│   └── variables.tf        # Project ID and region
+│   ├── main.tf             # BigQuery dataset, connection, IAM, OOTB embedding model
+│   ├── hf.tf              # HuggingFace TEI stack (conditional on deploy_hf)
+│   ├── outputs.tf          # Base + conditional HF outputs
+│   └── variables.tf        # Base + HF variables with deploy_hf flag
 └── web/
     ├── app.py              # Streamlit application
     └── requirements.txt    # Web app dependencies

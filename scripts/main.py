@@ -109,7 +109,10 @@ def main(cfg: DictConfig):
         "Technological advances in mobile computing and smartphones",
     )
     perform_vector_search(
-        client, cfg, "International political tensions and diplomatic relations"
+        client,
+        cfg,
+        model_cfg,
+        "International political tensions and diplomatic relations",
     )
 
 

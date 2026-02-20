@@ -7,7 +7,7 @@ services:
       - "8501:8501"
     environment:
       - PROJECT_ID=${PROJECT_ID}
-      - REGION=${REGION:-US}
+      - REGION=${REGION:-us-central1}
       - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
     volumes:
       - ${GCLOUD_CONFIG_DIR}:/root/.config/gcloud:ro

@@ -32,3 +32,27 @@ resource "google_project_iam_member" "bq_vertex_user" {
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${google_bigquery_connection.vertex_conn.cloud_resource[0].service_account_id}"
 }
+
+# 4. Register OOTB Embedding Model (e.g. text-embedding-004)
+resource "google_bigquery_job" "create_embedding_model" {
+  job_id   = "tf_create_embedding_model_${formatdate("YYYYMMDDhhmmss", timestamp())}"
+  location = var.region
+
+  query {
+    query              = <<-SQL
+      CREATE OR REPLACE MODEL `${google_bigquery_dataset.analytics.dataset_id}.gemini_embedding`
+      REMOTE WITH CONNECTION `${var.project_id}.${var.region}.${google_bigquery_connection.vertex_conn.connection_id}`
+      OPTIONS (
+        ENDPOINT = '${var.embedding_model_endpoint}'
+      );
+    SQL
+    create_disposition = ""
+    write_disposition  = ""
+  }
+
+  depends_on = [google_project_iam_member.bq_vertex_user]
+
+  lifecycle {
+    ignore_changes = [job_id]
+  }
+}
